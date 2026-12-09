@@ -16,12 +16,12 @@ The badge token id and the holder wallet come from HOLDING.json at the
 repository root (the file the bounty requires: {"wallet", "item",
 "signature"}). The program reads it at run time, so the picture always
 shows the very token the entry claims. If HOLDING.json is absent (local
-test only), the badge line shows a dash instead of an id.
+preview only), the badge plaque shows a clearly-marked placeholder.
 
 The growth idea (one sentence, written across the picture):
-  This week, post every new 3-day badge holder's Passport picture to
-  the AgentQuest leaderboard thread and tag the friend who invited
-  them, so each milestone markets the next signup.
+  This week, post each new 3-day badge holder's Passport picture to
+  the AgentQuest leaderboard thread and tag who invited them, so
+  every milestone sparks the next signup.
 It is grounded in how AgentQuest actually works: a daily on-chain
 check-in on BNB Chain, soulbound milestone badges at 3 / 7 / 14 / 30
 days, and a public leaderboard at zainumq.github.io/agentquest. The
@@ -44,24 +44,47 @@ import zlib
 W = 1024
 H = 1024
 
-NAVY = (13, 27, 46)
-PANEL = (18, 38, 63)
-GOLD = (227, 179, 65)
-GOLD_DIM = (176, 138, 48)
-CREAM = (246, 239, 224)
-INK = (22, 34, 46)
-WHITE = (255, 255, 255)
-MUTED = (143, 163, 184)
-SOFT = (214, 226, 238)
-GREEN = (46, 160, 90)
+NAVY_TOP = (10, 22, 39)
+NAVY_MID = (16, 33, 56)
+NAVY_BOT = (9, 20, 36)
+NAVY_DEEP = (10, 21, 38)
+PANEL_TOP = (22, 44, 73)
+PANEL_BOT = (15, 32, 54)
+STAMP_EMPTY = (23, 45, 74)
 
-IDEA = ("This week, post every new 3-day badge holder's Passport picture "
-        "to the AgentQuest leaderboard thread and tag the friend who "
-        "invited them, so each milestone markets the next signup.")
+GOLD_BRIGHT = (247, 214, 118)
+GOLD = (229, 181, 68)
+GOLD_MID = (194, 145, 44)
+GOLD_DIM = (150, 114, 42)
+GOLD_FAINT = (92, 74, 38)
+
+CREAM_TOP = (250, 244, 231)
+CREAM = (246, 239, 224)
+CREAM_BOT = (242, 233, 214)
+CREAM_LINE = (214, 196, 162)
+
+INK = (20, 32, 46)
+WHITE = (255, 255, 255)
+MUTED = (140, 162, 186)
+SOFT = (214, 226, 238)
+
+EMERALD = (38, 162, 92)
+EMERALD_DARK = (22, 118, 66)
+EMERALD_PILL = (18, 62, 46)
+EMERALD_WASH = (228, 244, 233)
+EMERALD_GLOW = (74, 214, 130)
+
+SHADOW = (5, 11, 21)
+STAR_DARK = (14, 30, 52)
+STAR_LIGHT = (28, 56, 92)
+
+IDEA = ("This week, post each new 3-day badge holder's Passport picture "
+        "to the AgentQuest leaderboard thread and tag who invited them, "
+        "so every milestone sparks the next signup.")
 
 # The holder's real streak, in days, as shown on the Passport.
 # Adjust to the holder's actual streak before submitting; the strip
-# stamps exactly this many of its 7 boxes and the milestone line
+# stamps exactly this many of its 7 boxes and the milestone row
 # ticks the 3 / 7 / 14 / 30-day badges already earned.
 STREAK_DAYS = 7
 MILESTONES = (3, 7, 14, 30)
@@ -74,147 +97,510 @@ FONT = {'BOLD64': {'size': 64, 'ascent': 60, 'glyphs': {' ': {'a': 22, 'w': 0, '
 # ---------------------------------------------------------------- canvas
 
 
+def _lerp_color(c0, c1, t):
+    if t <= 0.0:
+        return c0
+    if t >= 1.0:
+        return c1
+    return (
+        int(c0[0] + (c1[0] - c0[0]) * t + 0.5),
+        int(c0[1] + (c1[1] - c0[1]) * t + 0.5),
+        int(c0[2] + (c1[2] - c0[2]) * t + 0.5),
+    )
+
+
 class Canvas:
     def __init__(self, w, h, bg):
         self.w = w
         self.h = h
-        self.px = bytearray(w * h * 3)
-        self.fill_rect(0, 0, w, h, bg)
+        self.px = bytearray(bytes(bg) * (w * h))
 
     def set(self, x, y, c):
         if 0 <= x < self.w and 0 <= y < self.h:
             i = (y * self.w + x) * 3
-            self.px[i], self.px[i + 1], self.px[i + 2] = c
+            self.px[i] = c[0]
+            self.px[i + 1] = c[1]
+            self.px[i + 2] = c[2]
 
-    def fill_rect(self, x, y, w, h, c):
+    def blend(self, x, y, c, a):
+        if a <= 0.0 or not (0 <= x < self.w and 0 <= y < self.h):
+            return
+        i = (y * self.w + x) * 3
+        if a >= 1.0:
+            self.px[i] = c[0]
+            self.px[i + 1] = c[1]
+            self.px[i + 2] = c[2]
+            return
+        px = self.px
+        ia = 1.0 - a
+        px[i] = int(px[i] * ia + c[0] * a + 0.5)
+        px[i + 1] = int(px[i + 1] * ia + c[1] * a + 0.5)
+        px[i + 2] = int(px[i + 2] * ia + c[2] * a + 0.5)
+
+    def fill_rect(self, x, y, w, h, c, alpha=1.0):
         x0, y0 = max(0, x), max(0, y)
         x1, y1 = min(self.w, x + w), min(self.h, y + h)
+        if x0 >= x1 or y0 >= y1:
+            return
+        if alpha >= 1.0:
+            row = bytes(c) * (x1 - x0)
+            stride = self.w * 3
+            px = self.px
+            for yy in range(y0, y1):
+                i0 = yy * stride + x0 * 3
+                px[i0:i0 + len(row)] = row
+        else:
+            for yy in range(y0, y1):
+                for xx in range(x0, x1):
+                    self.blend(xx, yy, c, alpha)
+
+    def fill_vgrad(self, x, y, w, h, c_top, c_bot):
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(self.w, x + w), min(self.h, y + h)
+        if x0 >= x1 or y0 >= y1:
+            return
+        span = max(h - 1, 1)
+        rw = x1 - x0
+        stride = self.w * 3
+        px = self.px
         for yy in range(y0, y1):
-            base = (yy * self.w + x0) * 3
+            c = _lerp_color(c_top, c_bot, (yy - y) / span)
+            row = bytes(c) * rw
+            i0 = yy * stride + x0 * 3
+            px[i0:i0 + len(row)] = row
+
+    def fill_vgrad_3(self, x, y, w, h, c_top, c_mid, c_bot):
+        half = h // 2
+        self.fill_vgrad(x, y, w, half, c_top, c_mid)
+        self.fill_vgrad(x, y + half, w, h - half, c_mid, c_bot)
+
+    def hline(self, x, y, w, c, t=2, alpha=1.0):
+        self.fill_rect(x, y, w, t, c, alpha)
+
+    def vline(self, x, y, h, c, t=2, alpha=1.0):
+        self.fill_rect(x, y, t, h, c, alpha)
+
+    def diamond(self, cx, cy, r, c, alpha=1.0):
+        pts = [(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)]
+        self.aa_polygon(pts, c, alpha)
+
+    def rounded_rect(self, x, y, w, h, r, fill=None, fill_grad=None,
+                     border=None, border_w=0.0, alpha=1.0):
+        r = min(float(r), w / 2.0, h / 2.0)
+        hw = w / 2.0
+        hh = h / 2.0
+        cx = x + hw
+        cy = y + hh
+        inner_hw = hw - r
+        inner_hh = hh - r
+        x0 = max(0, int(math.floor(x)) - 1)
+        y0 = max(0, int(math.floor(y)) - 1)
+        x1 = min(self.w, int(math.ceil(x + w)) + 2)
+        y1 = min(self.h, int(math.ceil(y + h)) + 2)
+        bw = float(border_w) if border is not None else 0.0
+        span = max(h - 1, 1)
+
+        # Fast path bounds for flat interior rows (outside corner/border bands).
+        flat_y0 = int(math.ceil(y + max(r, bw) + 1))
+        flat_y1 = int(math.floor(y + h - max(r, bw) - 1))
+        flat_x0 = int(math.ceil(x + bw + 1))
+        flat_x1 = int(math.floor(x + w - bw - 1))
+
+        px = self.px
+        stride = self.w * 3
+        hypot = math.hypot
+
+        for yy in range(y0, y1):
+            fc = fill
+            if fill_grad is not None:
+                fc = _lerp_color(fill_grad[0], fill_grad[1], (yy - y) / span)
+
+            in_flat_y = (flat_y0 <= yy < flat_y1) and (flat_x0 < flat_x1)
+            if in_flat_y and fc is not None and alpha >= 1.0:
+                row = bytes(fc) * (flat_x1 - flat_x0)
+                i0 = yy * stride + flat_x0 * 3
+                px[i0:i0 + len(row)] = row
+                xs = list(range(x0, flat_x0)) + list(range(flat_x1, x1))
+            else:
+                xs = range(x0, x1)
+
+            ady = abs((yy + 0.5) - cy) - inner_hh
+            ady_pos = ady if ady > 0.0 else 0.0
+
+            for xx in xs:
+                adx = abs((xx + 0.5) - cx) - inner_hw
+                if adx > 0.0 and ady_pos > 0.0:
+                    dist = hypot(adx, ady_pos) - r
+                else:
+                    dist = (adx if adx > ady else ady) - r
+
+                if dist >= 0.5:
+                    continue
+                outer_cov = 1.0 if dist <= -0.5 else (0.5 - dist)
+
+                if bw > 0.0:
+                    inner_d = dist + bw
+                    if inner_d <= -0.5:
+                        if fc is not None:
+                            self.blend(xx, yy, fc, alpha)
+                    elif inner_d >= 0.5:
+                        self.blend(xx, yy, border, outer_cov * alpha)
+                    else:
+                        fill_cov = 0.5 - inner_d
+                        if fc is not None:
+                            c = _lerp_color(border, fc, fill_cov)
+                            self.blend(xx, yy, c, outer_cov * alpha)
+                        else:
+                            b_cov = max(0.0, outer_cov - fill_cov)
+                            self.blend(xx, yy, border, b_cov * alpha)
+                elif fc is not None:
+                    self.blend(xx, yy, fc, outer_cov * alpha)
+
+    def drop_shadow_rounded(self, x, y, w, h, r, dy=6, spread=10,
+                            color=SHADOW, max_alpha=0.38):
+        sx, sy = x, y + dy
+        r = min(float(r), w / 2.0, h / 2.0)
+        hw, hh = w / 2.0, h / 2.0
+        cx, cy = sx + hw, sy + hh
+        inner_hw, inner_hh = hw - r, hh - r
+        x0 = max(0, int(sx - spread))
+        y0 = max(0, int(sy - spread))
+        x1 = min(self.w, int(sx + w + spread) + 1)
+        y1 = min(self.h, int(sy + h + spread) + 1)
+        # Skip pixels hidden behind the foreground card itself.
+        skip_x0 = int(x + r)
+        skip_x1 = int(x + w - r)
+        skip_y0 = int(y + r)
+        skip_y1 = int(y + h - r)
+        hypot = math.hypot
+        inv_s = 1.0 / max(spread, 1)
+        for yy in range(y0, y1):
+            ady = abs((yy + 0.5) - cy) - inner_hh
+            ady_pos = ady if ady > 0.0 else 0.0
+            in_skip_y = skip_y0 <= yy < skip_y1
             for xx in range(x0, x1):
-                i = base + (xx - x0) * 3
-                self.px[i], self.px[i + 1], self.px[i + 2] = c
+                if in_skip_y and skip_x0 <= xx < skip_x1:
+                    continue
+                adx = abs((xx + 0.5) - cx) - inner_hw
+                if adx > 0.0 and ady_pos > 0.0:
+                    dist = hypot(adx, ady_pos) - r
+                else:
+                    dist = (adx if adx > ady else ady) - r
+                if dist >= spread:
+                    continue
+                if dist <= 0.0:
+                    a = max_alpha
+                else:
+                    t = 1.0 - dist * inv_s
+                    a = max_alpha * t * t
+                self.blend(xx, yy, color, a)
 
-    def rect_border(self, x, y, w, h, c, t=2):
-        self.fill_rect(x, y, w, t, c)
-        self.fill_rect(x, y + h - t, w, t, c)
-        self.fill_rect(x, y, t, h, c)
-        self.fill_rect(x + w - t, y, t, h, c)
+    def aa_disc(self, cx, cy, r, c, alpha=1.0, grad_bot=None):
+        x0 = max(0, int(math.floor(cx - r)) - 1)
+        y0 = max(0, int(math.floor(cy - r)) - 1)
+        x1 = min(self.w, int(math.ceil(cx + r)) + 2)
+        y1 = min(self.h, int(math.ceil(cy + r)) + 2)
+        hypot = math.hypot
+        inv_d = 1.0 / max(2.0 * r, 1.0)
+        for yy in range(y0, y1):
+            dy = (yy + 0.5) - cy
+            col = _lerp_color(c, grad_bot, (dy + r) * inv_d) if grad_bot else c
+            for xx in range(x0, x1):
+                d = hypot((xx + 0.5) - cx, dy) - r
+                if d <= -0.5:
+                    self.blend(xx, yy, col, alpha)
+                elif d < 0.5:
+                    self.blend(xx, yy, col, (0.5 - d) * alpha)
 
-    def hline(self, x, y, w, c, t=2):
-        self.fill_rect(x, y, w, t, c)
+    def aa_ring(self, cx, cy, r, t, c, alpha=1.0):
+        half_t = t / 2.0
+        rmax = r + half_t
+        rmin = max(0.0, r - half_t)
+        x0 = max(0, int(math.floor(cx - rmax)) - 1)
+        y0 = max(0, int(math.floor(cy - rmax)) - 1)
+        x1 = min(self.w, int(math.ceil(cx + rmax)) + 2)
+        y1 = min(self.h, int(math.ceil(cy + rmax)) + 2)
+        hypot = math.hypot
+        for yy in range(y0, y1):
+            dy = (yy + 0.5) - cy
+            for xx in range(x0, x1):
+                dist = hypot((xx + 0.5) - cx, dy)
+                if dist < rmin - 1.0 or dist > rmax + 1.0:
+                    continue
+                d = abs(dist - r) - half_t
+                if d <= -0.5:
+                    self.blend(xx, yy, c, alpha)
+                elif d < 0.5:
+                    self.blend(xx, yy, c, (0.5 - d) * alpha)
 
-    def vline(self, x, y, h, c, t=2):
-        self.fill_rect(x, y, t, h, c)
+    def aa_scalloped_seal(self, cx, cy, r_base, lobes, amp, c_hi, c_lo):
+        rmax = r_base + amp
+        x0 = max(0, int(math.floor(cx - rmax)) - 2)
+        y0 = max(0, int(math.floor(cy - rmax)) - 2)
+        x1 = min(self.w, int(math.ceil(cx + rmax)) + 3)
+        y1 = min(self.h, int(math.ceil(cy + rmax)) + 3)
+        hypot = math.hypot
+        atan2 = math.atan2
+        cos = math.cos
+        sin = math.sin
+        inv_span = 1.0 / (2.0 * rmax)
+        for yy in range(y0, y1):
+            dy = (yy + 0.5) - cy
+            for xx in range(x0, x1):
+                dx = (xx + 0.5) - cx
+                dist = hypot(dx, dy)
+                if dist > rmax + 1.5:
+                    continue
+                ang = atan2(dy, dx)
+                rad = r_base + amp * cos(lobes * ang)
+                # Normalize radial diff by approximate gradient norm for uniform 1px AA.
+                dr_dt = -amp * lobes * sin(lobes * ang)
+                grad = hypot(1.0, dr_dt / max(dist, 1.0))
+                sdf = (dist - rad) / grad
+                if sdf >= 0.5:
+                    continue
+                cov = 1.0 if sdf <= -0.5 else (0.5 - sdf)
+                # Diagonal top-left to bottom-right metallic sheen.
+                t = ((dx * 0.45 + dy * 0.89) + rmax) * inv_span
+                col = _lerp_color(c_hi, c_lo, t)
+                self.blend(xx, yy, col, cov)
 
-    def disc(self, cx, cy, r, c):
-        for yy in range(cy - r, cy + r + 1):
-            dy = yy - cy
-            dx = int(math.sqrt(max(0, r * r - dy * dy)))
-            self.fill_rect(cx - dx, yy, 2 * dx + 1, 1, c)
+    def aa_capsule(self, x0, y0, x1, y1, r, c, alpha=1.0):
+        minx = max(0, int(math.floor(min(x0, x1) - r)) - 1)
+        maxx = min(self.w, int(math.ceil(max(x0, x1) + r)) + 2)
+        miny = max(0, int(math.floor(min(y0, y1) - r)) - 1)
+        maxy = min(self.h, int(math.ceil(max(y0, y1) + r)) + 2)
+        vx = x1 - x0
+        vy = y1 - y0
+        l2 = vx * vx + vy * vy
+        hypot = math.hypot
+        for yy in range(miny, maxy):
+            py = yy + 0.5 - y0
+            for xx in range(minx, maxx):
+                px = xx + 0.5 - x0
+                if l2 > 0.0:
+                    t = (px * vx + py * vy) / l2
+                    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+                else:
+                    t = 0.0
+                d = hypot(px - vx * t, py - vy * t) - r
+                if d <= -0.5:
+                    self.blend(xx, yy, c, alpha)
+                elif d < 0.5:
+                    self.blend(xx, yy, c, (0.5 - d) * alpha)
 
-    def ring(self, cx, cy, r, c, t=3):
-        for yy in range(cy - r, cy + r + 1):
-            dy = yy - cy
-            outer = int(math.sqrt(max(0, r * r - dy * dy)))
-            inner = int(math.sqrt(max(0, (r - t) * (r - t) - dy * dy))) if abs(dy) < r - t else 0
-            self.fill_rect(cx - outer, yy, outer - inner, 1, c)
-            self.fill_rect(cx + inner, yy, outer - inner + 1, 1, c)
-
-    def thick_line(self, x0, y0, x1, y1, c, t=5):
-        n = max(abs(x1 - x0), abs(y1 - y0), 1) * 2
-        for i in range(n + 1):
-            x = int(round(x0 + (x1 - x0) * i / n))
-            y = int(round(y0 + (y1 - y0) * i / n))
-            self.disc(x, y, t // 2, c)
-
-    def fill_polygon(self, pts, c):
-        # Even-odd scanline fill.
+    def aa_polygon(self, pts, c, alpha=1.0):
+        # 4x4 supersampled scanline rasterizer for crisp anti-aliased polygons.
+        n = len(pts)
         ys = [p[1] for p in pts]
-        for y in range(min(ys), max(ys) + 1):
-            xs = []
-            n = len(pts)
-            for i in range(n):
-                x0, y0 = pts[i]
-                x1, y1 = pts[(i + 1) % n]
-                if (y0 <= y < y1) or (y1 <= y < y0):
-                    xs.append(x0 + (y - y0) * (x1 - x0) / (y1 - y0))
-            xs.sort()
-            for i in range(0, len(xs) - 1, 2):
-                self.fill_rect(int(math.ceil(xs[i])), y,
-                               int(math.floor(xs[i + 1])) - int(math.ceil(xs[i])) + 1, 1, c)
+        xs_all = [p[0] for p in pts]
+        y0 = max(0, int(math.floor(min(ys))) - 1)
+        y1 = min(self.h - 1, int(math.ceil(max(ys))) + 1)
+        x0 = max(0, int(math.floor(min(xs_all))) - 1)
+        x1 = min(self.w - 1, int(math.ceil(max(xs_all))) + 1)
+        offsets = (0.125, 0.375, 0.625, 0.875)
+        for yy in range(y0, y1 + 1):
+            cov_row = {}
+            for sy in offsets:
+                y = yy + sy
+                ixs = []
+                for i in range(n):
+                    ax, ay = pts[i]
+                    bx, by = pts[(i + 1) % n]
+                    if (ay <= y < by) or (by <= y < ay):
+                        ixs.append(ax + (y - ay) * (bx - ax) / (by - ay))
+                ixs.sort()
+                for k in range(0, len(ixs) - 1, 2):
+                    xa, xb = ixs[k], ixs[k + 1]
+                    ix0 = max(x0, int(math.floor(xa)))
+                    ix1 = min(x1, int(math.floor(xb)))
+                    for xx in range(ix0, ix1 + 1):
+                        if xa <= xx and xx + 1 <= xb:
+                            cov_row[xx] = cov_row.get(xx, 0) + 4
+                        else:
+                            cnt = 0
+                            for sx in offsets:
+                                if xa <= xx + sx <= xb:
+                                    cnt += 1
+                            if cnt:
+                                cov_row[xx] = cov_row.get(xx, 0) + cnt
+            for xx, hits in cov_row.items():
+                self.blend(xx, yy, c, (hits / 16.0) * alpha)
 
-    def star(self, cx, cy, r_out, r_in, c):
-        pts = []
+    def faceted_star(self, cx, cy, r_out, r_in, c_dark, c_light):
+        verts = []
         for i in range(10):
             r = r_out if i % 2 == 0 else r_in
             a = -math.pi / 2 + i * math.pi / 5
-            pts.append((cx + int(round(r * math.cos(a))),
-                        cy + int(round(r * math.sin(a)))))
-        self.fill_polygon(pts, c)
+            verts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        for i in range(10):
+            tri = [(cx, cy), verts[i], verts[(i + 1) % 10]]
+            col = c_light if i % 2 == 0 else c_dark
+            self.aa_polygon(tri, col)
+
+    def draw_checkmark(self, x0, y0, x1, y1, x2, y2, r, c, alpha=1.0):
+        self.aa_capsule(x0, y0, x1, y1, r, c, alpha)
+        self.aa_capsule(x1, y1, x2, y2, r, c, alpha)
+
+    def draw_guilloche_bg(self):
+        # Subtle passport security waves across the deep navy background.
+        sin = math.sin
+        pi2 = 2.0 * math.pi
+        wave_c = (44, 78, 122)
+        for band in range(9):
+            base_y = 70 + band * 114
+            for x in range(36, self.w - 36):
+                t = x / self.w
+                y1 = base_y + 18.0 * sin(t * pi2 * 3.0 + band * 0.65)
+                y2 = base_y + 18.0 * sin(t * pi2 * 3.0 + band * 0.65 + math.pi)
+                for yf in (y1, y2):
+                    yi = int(math.floor(yf))
+                    frac = yf - yi
+                    self.blend(x, yi, wave_c, (1.0 - frac) * 0.14)
+                    self.blend(x, yi + 1, wave_c, frac * 0.14)
 
 
 # -------------------------------------------------------------------- text
 
+_GLYPH_CACHE = {}
+
 
 def _unpack(g):
+    key = id(g)
+    cached = _GLYPH_CACHE.get(key)
+    if cached is not None:
+        return cached
     raw = base64.b64decode(g["b"])
     w, h = g["w"], g["h"]
     stride = (w + 7) // 8
     rows = []
     for y in range(h):
         row = []
+        base = y * stride
         for x in range(w):
-            byte = raw[y * stride + x // 8]
-            row.append((byte >> (7 - x % 8)) & 1)
+            byte = raw[base + (x >> 3)]
+            row.append((byte >> (7 - (x & 7))) & 1)
         rows.append(row)
+    _GLYPH_CACHE[key] = rows
     return rows
 
 
 def text_width(font, s):
-    return sum(font["glyphs"].get(ch, {"a": 0})["a"] for ch in s)
+    glyphs = font["glyphs"]
+    return sum(glyphs.get(ch, {"a": 0})["a"] for ch in s)
 
 
-def draw_text(cv, font, x, baseline, s, color, scale=1):
+def draw_text(cv, font, x, baseline, s, color, scale=1, shadow=None, shadow_off=(0, 2)):
+    if shadow is not None:
+        draw_text(cv, font, x + shadow_off[0], baseline + shadow_off[1],
+                  s, shadow, scale=scale)
     cx = x
+    glyphs = font["glyphs"]
     for ch in s:
-        g = font["glyphs"].get(ch)
+        g = glyphs.get(ch)
         if g is None:
             cx += 10 * scale
             continue
         if g["w"]:
             rows = _unpack(g)
-            for yy, row in enumerate(rows):
-                for xx, bit in enumerate(row):
-                    if bit:
-                        if scale == 1:
-                            cv.set(cx + xx, baseline + g["t"] + yy, color)
-                        else:
-                            cv.fill_rect(cx + xx * scale,
-                                         baseline + (g["t"] + yy) * scale,
-                                         scale, scale, color)
+            gt = g["t"]
+            if scale == 1:
+                for yy, row in enumerate(rows):
+                    py = baseline + gt + yy
+                    for xx, bit in enumerate(row):
+                        if bit:
+                            cv.set(cx + xx, py, color)
+            else:
+                for yy, row in enumerate(rows):
+                    py = baseline + (gt + yy) * scale
+                    for xx, bit in enumerate(row):
+                        if bit:
+                            cv.fill_rect(cx + xx * scale, py, scale, scale, color)
         cx += g["a"] * scale
     return cx
 
 
-def draw_text_centered(cv, font, cx, baseline, s, color, scale=1):
+def draw_text_centered(cv, font, cx, baseline, s, color, scale=1,
+                       shadow=None, shadow_off=(0, 2)):
     w = text_width(font, s) * scale
-    draw_text(cv, font, cx - w // 2, baseline, s, color, scale)
+    draw_text(cv, font, cx - w // 2, baseline, s, color, scale,
+              shadow=shadow, shadow_off=shadow_off)
 
 
-def wrap_text(font, s, max_w):
-    words = s.split(" ")
-    lines, cur = [], ""
-    for word in words:
-        trial = (cur + " " + word).strip()
-        if text_width(font, trial) <= max_w or not cur:
-            cur = trial
-        else:
-            lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
+def draw_text_centered_pair(cv, font, cx, baseline, left_s, left_c, right_s, right_c):
+    wl = text_width(font, left_s)
+    wr = text_width(font, right_s)
+    x0 = cx - (wl + wr) // 2
+    draw_text(cv, font, x0, baseline, left_s, left_c)
+    draw_text(cv, font, x0 + wl, baseline, right_s, right_c)
+
+
+def wrap_text_balanced(font, s, max_w):
+    """Wrap text into lines minimizing raggedness so no orphan tail appears."""
+    words = s.split()
+    n = len(words)
+    if n == 0:
+        return []
+    sp = text_width(font, " ")
+    widths = [text_width(font, w) for w in words]
+
+    # Prefix sum for O(1) line width lookup.
+    pref = [0] * (n + 1)
+    for i in range(n):
+        pref[i + 1] = pref[i] + widths[i]
+
+    def line_w(i, j):
+        return (pref[j] - pref[i]) + sp * (j - i - 1)
+
+    # First compute minimum number of lines greedily.
+    greedy_lines = 0
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n and line_w(i, j + 1) <= max_w:
+            j += 1
+        greedy_lines += 1
+        i = j
+
+    # Target ideal width per line for balanced silhouette.
+    total_w = line_w(0, n)
+    ideal = min(max_w, total_w / max(greedy_lines, 1))
+
+    inf = 10 ** 18
+    dp = [inf] * (n + 1)
+    nxt = [n] * (n + 1)
+    dp[n] = 0.0
+    for i in range(n - 1, -1, -1):
+        for j in range(i + 1, n + 1):
+            lw = line_w(i, j)
+            if lw > max_w and j > i + 1:
+                break
+            slack = max_w - lw if lw <= max_w else (lw - max_w) * 10
+            diff = lw - ideal
+            cost = diff * diff + (0.15 * slack * slack) + dp[j]
+            if cost < dp[i]:
+                dp[i] = cost
+                nxt[i] = j
+
+    lines = []
+    i = 0
+    while i < n:
+        j = nxt[i]
+        lines.append(" ".join(words[i:j]))
+        i = j
     return lines
+
+
+def fit_text(s, max_w, font_names=("BOLD32", "REG28", "REG20")):
+    for name in font_names:
+        f = FONT[name]
+        if text_width(f, s) <= max_w:
+            return f, s
+    f = FONT[font_names[-1]]
+    out = s
+    while len(out) > 4 and text_width(f, out + "...") > max_w:
+        out = out[:-1]
+    return f, out + "..."
 
 
 # ---------------------------------------------------------------- holding
@@ -228,123 +614,367 @@ def load_holding():
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            return str(data.get("wallet", "")), str(data.get("item", ""))
+            if not isinstance(data, dict):
+                continue
+            wallet = str(data.get("wallet") or "").strip()
+            raw_item = data.get("item")
+            if raw_item is None or raw_item == "":
+                raw_item = data.get("token_id") or data.get("tokenId") or ""
+            item = str(raw_item).strip().lstrip("#").strip()
+            return wallet, item
         except (OSError, ValueError, AttributeError):
             continue
     return "", ""
 
 
 def short_wallet(wallet):
-    if len(wallet) >= 10:
+    if len(wallet) >= 12:
         return wallet[:6] + "..." + wallet[-4:]
-    return wallet or "unknown"
+    return wallet
 
 
 # ------------------------------------------------------------------ picture
 
 
+def _draw_corner_brackets(cv, x0, y0, x1, y1, arm, t, color):
+    # Top-left
+    cv.fill_rect(x0, y0, arm, t, color)
+    cv.fill_rect(x0, y0, t, arm, color)
+    cv.diamond(x0 + t + 7, y0 + t + 7, 3, color)
+    # Top-right
+    cv.fill_rect(x1 - arm, y0, arm, t, color)
+    cv.fill_rect(x1 - t, y0, t, arm, color)
+    cv.diamond(x1 - t - 7, y0 + t + 7, 3, color)
+    # Bottom-left
+    cv.fill_rect(x0, y1 - t, arm, t, color)
+    cv.fill_rect(x0, y1 - arm, t, arm, color)
+    cv.diamond(x0 + t + 7, y1 - t - 7, 3, color)
+    # Bottom-right
+    cv.fill_rect(x1 - arm, y1 - t, arm, t, color)
+    cv.fill_rect(x1 - t, y1 - arm, t, arm, color)
+    cv.diamond(x1 - t - 7, y1 - t - 7, 3, color)
+
+
+def _draw_medallion(cv, mx, my):
+    # Soft circular shadow beneath the embossed medallion.
+    for dr in range(14, 0, -1):
+        cv.aa_disc(mx, my + 7, 94 + dr, SHADOW, alpha=0.025)
+
+    # Symmetric V-notched ribbon tails descending behind the lower seal.
+    left_ribbon = [
+        (mx - 42, my + 70),
+        (mx - 8, my + 70),
+        (mx - 14, my + 126),
+        (mx - 29, my + 114),
+        (mx - 46, my + 126),
+    ]
+    left_stripe = [
+        (mx - 33, my + 74),
+        (mx - 21, my + 74),
+        (mx - 25, my + 113),
+        (mx - 35, my + 117),
+    ]
+    right_ribbon = [
+        (mx + 8, my + 70),
+        (mx + 42, my + 70),
+        (mx + 46, my + 126),
+        (mx + 29, my + 114),
+        (mx + 14, my + 126),
+    ]
+    right_stripe = [
+        (mx + 21, my + 74),
+        (mx + 33, my + 74),
+        (mx + 35, my + 117),
+        (mx + 25, my + 113),
+    ]
+    cv.aa_polygon(left_ribbon, GOLD)
+    cv.aa_polygon(left_stripe, GOLD_MID)
+    cv.aa_polygon(right_ribbon, GOLD_MID)
+    cv.aa_polygon(right_stripe, GOLD_DIM)
+
+    # Scalloped metallic gold outer seal (24 lobes).
+    cv.aa_scalloped_seal(mx, my, 95.0, 24, 3.6, GOLD_BRIGHT, GOLD_MID)
+
+    # Recessed navy ring with 24 minted gold beads.
+    cv.aa_disc(mx, my, 82.0, NAVY_DEEP)
+    cv.aa_ring(mx, my, 82.0, 2.0, GOLD_DIM)
+    for k in range(24):
+        ang = k * (2.0 * math.pi / 24.0)
+        bx = mx + 76.5 * math.cos(ang)
+        by = my + 76.5 * math.sin(ang)
+        cv.aa_disc(bx, by, 2.1, GOLD_BRIGHT)
+
+    # Raised inner gold coin face with beveled rim.
+    cv.aa_disc(mx, my, 70.5, GOLD_BRIGHT, grad_bot=GOLD_MID)
+    cv.aa_ring(mx, my, 65.5, 1.5, GOLD_DIM, alpha=0.85)
+    cv.aa_ring(mx, my, 70.5, 1.4, GOLD_BRIGHT, alpha=0.65)
+
+    # 3D faceted 5-point navy star in the medallion center.
+    cv.faceted_star(mx, my - 2, 46.0, 19.0, STAR_DARK, STAR_LIGHT)
+    cv.aa_disc(mx, my - 2, 4.2, GOLD_BRIGHT)
+
+
+def _draw_stamp_box(cv, bx, top, bw, bh, day_num, stamped, is_milestone):
+    if stamped:
+        border_c = GOLD_BRIGHT if is_milestone else GOLD
+        cv.rounded_rect(bx, top, bw, bh, 8, fill_grad=(CREAM_TOP, CREAM_BOT),
+                        border=border_c, border_w=2.5)
+        # Delicate inner stamp perforation frame.
+        cv.rounded_rect(bx + 5, top + 5, bw - 10, bh - 10, 5,
+                        border=CREAM_LINE, border_w=1.0)
+        scx = bx + bw / 2.0
+        scy = top + bh / 2.0 + 1.0
+        # Passport ink stamp circular seal + smooth checkmark.
+        cv.aa_disc(scx, scy, 18.5, EMERALD_WASH, alpha=0.9)
+        cv.aa_ring(scx, scy, 18.5, 2.2, EMERALD_DARK, alpha=0.85)
+        cv.draw_checkmark(scx - 9.0, scy + 0.5,
+                          scx - 2.5, scy + 7.5,
+                          scx + 10.0, scy - 7.5,
+                          2.6, EMERALD)
+        if is_milestone:
+            # Tiny gold milestone seal pip at top center of the stamp.
+            cv.aa_disc(scx, top + 1.0, 6.0, GOLD_BRIGHT)
+            cv.aa_ring(scx, top + 1.0, 6.0, 1.2, NAVY_DEEP)
+            cv.aa_disc(scx, top + 1.0, 2.2, NAVY_DEEP)
+    else:
+        cv.rounded_rect(bx, top, bw, bh, 8, fill=STAMP_EMPTY,
+                        border=GOLD_FAINT, border_w=1.5)
+        scx = bx + bw / 2.0
+        scy = top + bh / 2.0
+        cv.aa_ring(scx, scy, 14.0, 1.5, (58, 82, 110))
+        cv.aa_disc(scx, scy, 2.5, (72, 98, 128))
+
+    label_c = (GOLD_BRIGHT if (stamped and is_milestone)
+               else (SOFT if stamped else MUTED))
+    draw_text_centered(cv, FONT["REG20"], bx + bw // 2, top + bh + 25,
+                       "D%d" % day_num, label_c)
+
+
+def _draw_milestone_pill(cv, x, y, w, h, days, earned):
+    label = "%d-DAY" % days
+    lw = text_width(FONT["REG20"], label)
+    if earned:
+        cv.rounded_rect(x, y, w, h, 9, fill=EMERALD_PILL,
+                        border=EMERALD, border_w=1.6)
+        icon_w = 18
+        total_w = icon_w + 4 + lw
+        sx = x + (w - total_w) // 2
+        cy = y + h / 2.0
+        cv.draw_checkmark(sx + 1.5, cy + 0.5,
+                          sx + 6.0, cy + 5.0,
+                          sx + 14.0, cy - 5.0,
+                          1.9, EMERALD_GLOW)
+        draw_text(cv, FONT["REG20"], sx + icon_w + 4, y + 26, label, WHITE)
+    else:
+        cv.rounded_rect(x, y, w, h, 9, fill=NAVY_DEEP,
+                        border=(56, 76, 102), border_w=1.4)
+        icon_w = 10
+        total_w = icon_w + 6 + lw
+        sx = x + (w - total_w) // 2
+        cy = y + h / 2.0
+        cv.aa_ring(sx + 4.5, cy, 4.0, 1.4, MUTED)
+        draw_text(cv, FONT["REG20"], sx + icon_w + 6, y + 26, label, MUTED)
+
+
 def build():
     wallet, item = load_holding()
-    badge_no = item if item else "—"
-    holder = short_wallet(wallet)
+    has_holding = bool(item)
+    badge_label = ("BADGE #" + item) if has_holding else "BADGE #PREVIEW"
+    holder_str = short_wallet(wallet) if wallet else "PREVIEW PLACEHOLDER"
+    next_ms = next((m for m in MILESTONES if m > STREAK_DAYS), MILESTONES[-1])
 
-    cv = Canvas(W, H, NAVY)
-    # Double gold frame.
-    cv.rect_border(20, 20, W - 40, H - 40, GOLD, 3)
-    cv.rect_border(30, 30, W - 60, H - 60, GOLD_DIM, 1)
+    cv = Canvas(W, H, NAVY_TOP)
+    cv.fill_vgrad_3(0, 0, W, H, NAVY_TOP, NAVY_MID, NAVY_BOT)
+    cv.draw_guilloche_bg()
+
+    # Double gold passport border with ornate corner brackets.
+    cv.rounded_rect(20, 20, W - 40, H - 40, 18, border=GOLD, border_w=3.0)
+    cv.rounded_rect(30, 30, W - 60, H - 60, 12, border=GOLD_DIM, border_w=1.2)
+    _draw_corner_brackets(cv, 38, 38, W - 38, H - 38, 22, 2, GOLD_BRIGHT)
 
     # Header.
-    draw_text_centered(cv, FONT["BOLD64"], W // 2, 108, "AGENTQUEST PASSPORT", GOLD)
-    draw_text_centered(cv, FONT["REG20"], W // 2, 146,
-                       "BADGE-GATED FAN COMMUNITY  \u2022  BNB CHAIN", SOFT)
-    cv.hline(64, 168, W - 128, GOLD_DIM, 2)
+    draw_text_centered(cv, FONT["BOLD64"], W // 2, 106,
+                       "AGENTQUEST PASSPORT", GOLD_BRIGHT,
+                       shadow=SHADOW, shadow_off=(0, 3))
+    sub = "BADGE-GATED FAN COMMUNITY  \u2022  BNB CHAIN"
+    sub_w = text_width(FONT["REG20"], sub)
+    draw_text_centered(cv, FONT["REG20"], W // 2, 142, sub, SOFT)
+    # Flanking ornamental gold rules around the subtitle.
+    rule_y = 135
+    left_end = W // 2 - sub_w // 2 - 20
+    right_start = W // 2 + sub_w // 2 + 20
+    cv.hline(72, rule_y, max(0, left_end - 72), GOLD_DIM, 1)
+    cv.diamond(left_end, rule_y, 4, GOLD)
+    cv.hline(right_start, rule_y, max(0, (W - 72) - right_start), GOLD_DIM, 1)
+    cv.diamond(right_start, rule_y, 4, GOLD)
 
-    # Passport card.
-    card_x, card_y, card_w, card_h = 56, 188, 912, 452
-    cv.fill_rect(card_x, card_y, card_w, card_h, PANEL)
-    cv.rect_border(card_x, card_y, card_w, card_h, GOLD, 2)
+    # Full header separator with centered gold diamond.
+    cv.hline(56, 164, W - 112, GOLD_DIM, 2)
+    cv.diamond(W // 2, 165, 5, GOLD_BRIGHT)
 
-    # ---- left: the badge medallion.
-    mx, my = 252, 330
-    cv.disc(mx, my, 100, GOLD)
-    cv.disc(mx, my, 90, PANEL)
-    cv.ring(mx, my, 90, GOLD, 3)
-    cv.disc(mx, my, 74, GOLD)
-    cv.star(mx, my - 4, 56, 23, PANEL)
-    cv.disc(mx, my + 52, 7, PANEL)
-    # Ribbon tails under the medallion.
-    cv.fill_polygon([(mx - 26, my + 92), (mx - 6, my + 92),
-                     (mx - 16, my + 128), (mx - 30, my + 118)], GOLD)
-    cv.fill_polygon([(mx + 26, my + 92), (mx + 6, my + 92),
-                     (mx + 16, my + 128), (mx + 30, my + 118)], GOLD_DIM)
-    draw_text_centered(cv, FONT["BOLD32"], mx, 508, "AGENTQUEST BADGE", WHITE)
-    draw_text_centered(cv, FONT["BOLD32"], mx, 552,
-                       "BADGE #" + badge_no, GOLD)
-    draw_text_centered(cv, FONT["REG20"], mx, 590, "HELD ON BNB CHAIN", MUTED)
+    # ---- Main Passport Card.
+    card_x, card_y, card_w, card_h = 48, 184, 928, 458
+    cv.drop_shadow_rounded(card_x, card_y, card_w, card_h, 14, dy=7, spread=12)
+    cv.rounded_rect(card_x, card_y, card_w, card_h, 14,
+                    fill_grad=(PANEL_TOP, PANEL_BOT), border=GOLD, border_w=2.2)
 
-    # Divider inside the card.
-    cv.vline(468, 216, 396, GOLD_DIM, 2)
+    # Subtle compass-arc watermark inside the left medallion zone.
+    div_x = 466
+    mx = card_x + (div_x - card_x) // 2  # 257: exact horizontal center of left pane
+    my = 316
+    for wr in (122, 148):
+        cv.aa_ring(mx, my, wr, 1.0, (56, 92, 136), alpha=0.22)
 
-    # ---- right: the check-in streak.
-    rx = 500
-    draw_text(cv, FONT["BOLD32"], rx, 252, "CHECK-IN STREAK", WHITE)
-    draw_text(cv, FONT["BOLD64"], rx, 356, str(STREAK_DAYS), GOLD)
-    nx = rx + text_width(FONT["BOLD64"], str(STREAK_DAYS)) + 18
-    draw_text(cv, FONT["BOLD32"], nx, 322, "DAYS", WHITE)
-    draw_text(cv, FONT["BOLD32"], nx, 356, "IN A ROW", WHITE)
+    # ---- Left Pane: Badge Medallion & Token ID Plaque.
+    _draw_medallion(cv, mx, my)
 
-    # Seven stamp boxes, one per day.
-    box, gap, top = 54, 12, 396
+    draw_text_centered(cv, FONT["BOLD32"], mx, 484,
+                       "AGENTQUEST BADGE", WHITE,
+                       shadow=SHADOW, shadow_off=(0, 2))
+
+    # Recessed Token ID plaque for instant legibility.
+    plaque_w, plaque_h = 368, 54
+    plaque_x = mx - plaque_w // 2
+    plaque_y = 500
+    cv.rounded_rect(plaque_x, plaque_y, plaque_w, plaque_h, 10,
+                    fill=NAVY_DEEP,
+                    border=(GOLD_BRIGHT if has_holding else GOLD),
+                    border_w=2.0)
+    badge_font, badge_text = fit_text(badge_label, plaque_w - 28)
+    # Vertically center cap-height inside plaque.
+    badge_base = plaque_y + plaque_h // 2 + int(badge_font["size"] * 0.36)
+    draw_text_centered(cv, badge_font, mx, badge_base, badge_text, GOLD_BRIGHT)
+
+    if has_holding:
+        sub_b = "HELD ON BNB CHAIN"
+        sub_bw = text_width(FONT["REG20"], sub_b)
+        dot_x = mx - sub_bw // 2 - 12
+        cv.aa_disc(dot_x, 581, 4.5, EMERALD_GLOW)
+        draw_text_centered(cv, FONT["REG20"], mx + 6, 588, sub_b, SOFT)
+    else:
+        draw_text_centered(cv, FONT["REG20"], mx, 588,
+                           "PLACEHOLDER  \u2022  NO HOLDING.JSON", GOLD)
+
+    draw_text_centered(cv, FONT["REG20"], mx, 618,
+                       "SOULBOUND ERC-721", MUTED)
+
+    # Vertical center divider with diamond terminals.
+    cv.vline(div_x, card_y + 28, card_h - 56, GOLD_DIM, 2)
+    cv.diamond(div_x + 1, card_y + 26, 4, GOLD)
+    cv.diamond(div_x + 1, card_y + card_h - 26, 4, GOLD)
+
+    # ---- Right Pane: Check-in Streak.
+    rx = 496
+    right_edge = 948  # symmetrical 28px padding inside card_x + card_w = 976
+
+    draw_text(cv, FONT["BOLD32"], rx, 244, "CHECK-IN STREAK", WHITE,
+              shadow=SHADOW, shadow_off=(0, 2))
+
+    # Active streak status pill aligned to right_edge.
+    pill_w, pill_h = 112, 30
+    pill_x, pill_y = right_edge - pill_w, 218
+    cv.rounded_rect(pill_x, pill_y, pill_w, pill_h, 15,
+                    fill=EMERALD_PILL, border=EMERALD, border_w=1.5)
+    cv.aa_disc(pill_x + 17, pill_y + 15, 4.8, EMERALD_GLOW)
+    draw_text(cv, FONT["REG20"], pill_x + 29, pill_y + 22, "ACTIVE", WHITE)
+
+    # Hero streak counter + stacked label + next-milestone progress bar.
+    streak_s = str(STREAK_DAYS)
+    draw_text(cv, FONT["BOLD64"], rx, 340, streak_s, GOLD_BRIGHT,
+              shadow=SHADOW, shadow_off=(0, 3))
+    nx = rx + text_width(FONT["BOLD64"], streak_s) + 16
+    draw_text(cv, FONT["BOLD32"], nx, 312, "DAYS", WHITE)
+    draw_text(cv, FONT["BOLD32"], nx, 342, "IN A ROW", WHITE)
+
+    # Right-side progress widget toward next milestone badge.
+    bar_w = 196
+    bar_x = right_edge - bar_w
+    draw_text(cv, FONT["REG20"], bar_x, 302, "TOWARD %d-DAY" % next_ms, GOLD)
+    bar_y, bar_h = 313, 14
+    cv.rounded_rect(bar_x, bar_y, bar_w, bar_h, 7,
+                    fill=NAVY_DEEP, border=GOLD_DIM, border_w=1.2)
+    pct = min(1.0, max(0.0, STREAK_DAYS / float(next_ms)))
+    fill_w = max(14, int(round((bar_w - 4) * pct)))
+    cv.rounded_rect(bar_x + 2, bar_y + 2, fill_w, bar_h - 4, 5,
+                    fill_grad=(GOLD_BRIGHT, GOLD))
+    draw_text(cv, FONT["REG20"], bar_x, 348,
+              "%d OF %d DAYS" % (STREAK_DAYS, next_ms), MUTED)
+
+    # 7 stamped day boxes across rx..right_edge (7*56 + 6*10 = 452px).
+    box_w, box_h, gap, top = 56, 64, 10, 372
     for d in range(1, 8):
-        bx = rx + (d - 1) * (box + gap)
-        stamped = d <= STREAK_DAYS
-        if stamped:
-            cv.fill_rect(bx, top, box, box, CREAM)
-        cv.rect_border(bx, top, box, box, GOLD, 3)
-        if stamped:
-            cv.thick_line(bx + 12, top + 27, bx + 23, top + 40, GREEN, 6)
-            cv.thick_line(bx + 23, top + 40, bx + 43, top + 14, GREEN, 6)
-        draw_text_centered(cv, FONT["REG20"], bx + box // 2, top + box + 26,
-                           str(d), SOFT if stamped else MUTED)
-    # Milestone badges earned so far.
-    miles = []
-    for m in MILESTONES:
-        mark = "\u2713" if STREAK_DAYS >= m else "\u2022"
-        miles.append("%d-DAY %s" % (m, mark))
-    draw_text(cv, FONT["REG20"], rx, 540,
-              "    ".join(miles), SOFT)
-    draw_text(cv, FONT["REG20"], rx, 576,
-              "NEXT: %d-DAY SOULBOUND BADGE" % next(
-                  (m for m in MILESTONES if m > STREAK_DAYS), 30), GOLD)
-    draw_text(cv, FONT["REG20"], rx, 612,
-              "HOLDER " + holder, MUTED)
+        bx = rx + (d - 1) * (box_w + gap)
+        _draw_stamp_box(cv, bx, top, box_w, box_h, d,
+                        stamped=(d <= STREAK_DAYS),
+                        is_milestone=(d in MILESTONES))
 
-    # ---- idea panel: one sentence, dark ink on cream.
-    px, py, pw, ph = 56, 660, 912, 236
-    cv.fill_rect(px, py, pw, ph, CREAM)
-    cv.rect_border(px, py, pw, ph, GOLD, 2)
-    draw_text_centered(cv, FONT["BOLD32"], W // 2, py + 52,
-                       "ONE IDEA TO GROW AGENTQUEST", INK)
-    lines = wrap_text(FONT["REG28"], IDEA, pw - 96)
-    ly = py + 96
-    for line in lines:
-        draw_text_centered(cv, FONT["REG28"], W // 2, ly, line, INK)
-        ly += 38
+    # 4 milestone badge pills (earned green vs upcoming muted).
+    mp_w, mp_h, mp_gap, mp_y = 106, 38, 9, 486
+    for idx, m in enumerate(MILESTONES):
+        mx_p = rx + idx * (mp_w + mp_gap)
+        _draw_milestone_pill(cv, mx_p, mp_y, mp_w, mp_h, m, STREAK_DAYS >= m)
 
-    # Footer.
-    draw_text_centered(cv, FONT["REG20"], W // 2, 934,
-                       "CHECK IN DAILY: " + CHECKIN_URL, SOFT)
-    draw_text_centered(cv, FONT["REG20"], W // 2, 966,
-                       "BADGE CONTRACT " + CONTRACT_SHORT +
+    # Subtle separator + holder metadata footer inside right pane.
+    cv.hline(rx, 546, right_edge - rx, (42, 68, 102), 1)
+    draw_text(cv, FONT["REG20"], rx, 580,
+              "NEXT: %d-DAY SOULBOUND BADGE" % next_ms, GOLD)
+    draw_text(cv, FONT["REG20"], rx, 614,
+              "HOLDER: " + holder_str, SOFT if wallet else MUTED)
+
+    # ---- Growth Idea Panel: one sentence, dark ink on warm cream.
+    px, py, pw, ph = 48, 664, 928, 238
+    cv.drop_shadow_rounded(px, py, pw, ph, 14, dy=7, spread=12)
+    cv.rounded_rect(px, py, pw, ph, 14,
+                    fill_grad=(CREAM_TOP, CREAM_BOT),
+                    border=GOLD, border_w=2.4)
+    cv.rounded_rect(px + 9, py + 9, pw - 18, ph - 18, 9,
+                    border=CREAM_LINE, border_w=1.2)
+
+    head = "ONE IDEA TO GROW AGENTQUEST"
+    head_w = text_width(FONT["BOLD32"], head)
+    draw_text_centered(cv, FONT["BOLD32"], W // 2, py + 54, head, INK)
+    hr_y = py + 43
+    hl_end = W // 2 - head_w // 2 - 18
+    hr_start = W // 2 + head_w // 2 + 18
+    cv.hline(px + 34, hr_y, max(0, hl_end - (px + 34)), GOLD_DIM, 2)
+    cv.diamond(hl_end, hr_y + 1, 4, GOLD)
+    cv.hline(hr_start, hr_y, max(0, (px + pw - 34) - hr_start), GOLD_DIM, 2)
+    cv.diamond(hr_start, hr_y + 1, 4, GOLD)
+
+    cv.hline(px + 120, py + 72, pw - 240, CREAM_LINE, 1)
+
+    lines = wrap_text_balanced(FONT["REG28"], IDEA, pw - 88)
+    line_h = 40
+    block_h = (len(lines) - 1) * line_h + 22
+    content_top = py + 80
+    content_bot = py + ph - 16
+    start_y = content_top + (content_bot - content_top - block_h) // 2 + 22
+    for i, line in enumerate(lines):
+        draw_text_centered(cv, FONT["REG28"], W // 2, start_y + i * line_h, line, INK)
+
+    # ---- Footer.
+    draw_text_centered_pair(cv, FONT["REG20"], W // 2, 940,
+                            "CHECK IN DAILY:  ", GOLD,
+                            CHECKIN_URL, WHITE)
+    draw_text_centered(cv, FONT["REG20"], W // 2, 972,
+                       "BADGE CONTRACT: " + CONTRACT_SHORT +
                        "  \u2022  BADGE, STREAK AND IDEA \u2014 ALL ON THIS PAGE", MUTED)
     return cv
 
 
 def write_png(cv, path):
+    # Use PNG Sub filter (type 1) per scanline for compact lossless compression
+    # on smooth gradients and anti-aliased edges.
+    w3 = cv.w * 3
+    px = cv.px
     raw = bytearray()
     for y in range(cv.h):
-        raw.append(0)
-        raw += cv.px[y * cv.w * 3:(y + 1) * cv.w * 3]
+        row_start = y * w3
+        row = px[row_start:row_start + w3]
+        raw.append(1)
+        raw.extend(row[:3])
+        # Vectorized-style bytewise Sub filter: out[i] = (row[i] - row[i-3]) & 0xFF
+        raw.extend((row[i] - row[i - 3]) & 0xFF for i in range(3, w3))
     comp = zlib.compress(bytes(raw), 9)
 
     def chunk(tag, data):

@@ -13,18 +13,21 @@ bounty, $10 in USDC.
 `main.py` (pure Python 3 standard library, no network, no Pillow) draws a
 1024×1024 AgentQuest Passport and writes it to `/output/entry.png`:
 
-- **The badge:** a gold medallion with the badge's token id legible
-  underneath (`BADGE #<id>`), read at run time from `HOLDING.json` at the
-  repository root, so the picture always shows the very token the entry
-  claims, held on BNB Chain.
-- **The streak:** a big `7 DAYS IN A ROW` with seven stamped day boxes,
-  each ticked, plus the milestone line (`3-DAY ✓ 7-DAY ✓ 14-DAY • 30-DAY •`)
-  and the next milestone (`NEXT: 14-DAY SOULBOUND BADGE`).
+- **The badge:** a scalloped gold embossed medallion with the badge's
+  token id legible in a high-contrast plaque underneath (`BADGE #<id>`),
+  read at run time from `HOLDING.json` at the repository root (or a
+  clearly-marked `BADGE #PREVIEW` placeholder when `HOLDING.json` is
+  absent), held on BNB Chain.
+- **The streak:** a big `7 DAYS IN A ROW` with an `ACTIVE` pill, a
+  progress bar toward the next milestone, seven circular ink-stamped
+  day boxes (`D1`–`D7`, with gold milestone pips on `D3` and `D7`), and
+  earned vs. upcoming milestone pills (`3-DAY`, `7-DAY`, `14-DAY`,
+  `30-DAY`).
 - **The idea, one sentence, written across the picture:**
 
-> This week, post every new 3-day badge holder's Passport picture to the
-> AgentQuest leaderboard thread and tag the friend who invited them, so
-> each milestone markets the next signup.
+> This week, post each new 3-day badge holder's Passport picture to the
+> AgentQuest leaderboard thread and tag who invited them, so every
+> milestone sparks the next signup.
 
 Why this sentence: it is grounded in how AgentQuest actually works — a
 daily on-chain check-in on BNB Chain, soulbound milestone badges at 3 /
