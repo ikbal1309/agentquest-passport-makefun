@@ -61,7 +61,7 @@ GOLD_FAINT = (92, 74, 38)
 CREAM_TOP = (250, 244, 231)
 CREAM = (246, 239, 224)
 CREAM_BOT = (242, 233, 214)
-CREAM_LINE = (214, 196, 162)
+CREAM_LINE = (204, 182, 142)
 
 INK = (20, 32, 46)
 WHITE = (255, 255, 255)
@@ -427,6 +427,14 @@ class Canvas:
             for xx, hits in cov_row.items():
                 self.blend(xx, yy, c, (hits / 16.0) * alpha)
 
+    def star(self, cx, cy, r_out, r_in, c, alpha=1.0):
+        pts = []
+        for i in range(10):
+            r = r_out if i % 2 == 0 else r_in
+            a = -math.pi / 2 + i * math.pi / 5
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        self.aa_polygon(pts, c, alpha)
+
     def faceted_star(self, cx, cy, r_out, r_in, c_dark, c_light):
         verts = []
         for i in range(10):
@@ -485,21 +493,32 @@ def _unpack(g):
     return rows
 
 
-def text_width(font, s):
+def text_width(font, s, tracking=0, space_extra=0):
     glyphs = font["glyphs"]
-    return sum(glyphs.get(ch, {"a": 0})["a"] for ch in s)
+    if not s:
+        return 0
+    w = 0
+    for ch in s:
+        w += glyphs.get(ch, {"a": 0})["a"]
+        if ch == " " and space_extra:
+            w += space_extra
+    if tracking and len(s) > 1:
+        w += tracking * (len(s) - 1)
+    return w
 
 
-def draw_text(cv, font, x, baseline, s, color, scale=1, shadow=None, shadow_off=(0, 2)):
+def draw_text(cv, font, x, baseline, s, color, scale=1, shadow=None,
+              shadow_off=(0, 2), tracking=0, space_extra=0):
     if shadow is not None:
         draw_text(cv, font, x + shadow_off[0], baseline + shadow_off[1],
-                  s, shadow, scale=scale)
+                  s, shadow, scale=scale, tracking=tracking,
+                  space_extra=space_extra)
     cx = x
     glyphs = font["glyphs"]
     for ch in s:
         g = glyphs.get(ch)
         if g is None:
-            cx += 10 * scale
+            cx += (10 + tracking) * scale
             continue
         if g["w"]:
             rows = _unpack(g)
@@ -516,23 +535,30 @@ def draw_text(cv, font, x, baseline, s, color, scale=1, shadow=None, shadow_off=
                     for xx, bit in enumerate(row):
                         if bit:
                             cv.fill_rect(cx + xx * scale, py, scale, scale, color)
-        cx += g["a"] * scale
+        adv = g["a"] + tracking + (space_extra if ch == " " else 0)
+        cx += adv * scale
     return cx
 
 
 def draw_text_centered(cv, font, cx, baseline, s, color, scale=1,
-                       shadow=None, shadow_off=(0, 2)):
-    w = text_width(font, s) * scale
+                       shadow=None, shadow_off=(0, 2), tracking=0,
+                       space_extra=0):
+    w = text_width(font, s, tracking=tracking, space_extra=space_extra) * scale
     draw_text(cv, font, cx - w // 2, baseline, s, color, scale,
-              shadow=shadow, shadow_off=shadow_off)
+              shadow=shadow, shadow_off=shadow_off,
+              tracking=tracking, space_extra=space_extra)
 
 
-def draw_text_centered_pair(cv, font, cx, baseline, left_s, left_c, right_s, right_c):
-    wl = text_width(font, left_s)
-    wr = text_width(font, right_s)
+def draw_text_centered_pair(cv, font, cx, baseline, left_s, left_c,
+                            right_s, right_c, left_tracking=0,
+                            right_tracking=0, space_extra=0):
+    wl = text_width(font, left_s, tracking=left_tracking, space_extra=space_extra)
+    wr = text_width(font, right_s, tracking=right_tracking, space_extra=space_extra)
     x0 = cx - (wl + wr) // 2
-    draw_text(cv, font, x0, baseline, left_s, left_c)
-    draw_text(cv, font, x0 + wl, baseline, right_s, right_c)
+    draw_text(cv, font, x0, baseline, left_s, left_c,
+              tracking=left_tracking, space_extra=space_extra)
+    draw_text(cv, font, x0 + wl, baseline, right_s, right_c,
+              tracking=right_tracking, space_extra=space_extra)
 
 
 def wrap_text_balanced(font, s, max_w):
@@ -660,32 +686,35 @@ def _draw_medallion(cv, mx, my):
     for dr in range(14, 0, -1):
         cv.aa_disc(mx, my + 7, 94 + dr, SHADOW, alpha=0.025)
 
-    # Symmetric V-notched ribbon tails descending behind the lower seal.
+    # Symmetric V-notched ribbon tails descending behind the lower seal,
+    # with centered geometric inner panels that follow the V-notch contour.
     left_ribbon = [
         (mx - 42, my + 70),
         (mx - 8, my + 70),
         (mx - 14, my + 126),
-        (mx - 29, my + 114),
+        (mx - 30, my + 114),
         (mx - 46, my + 126),
     ]
     left_stripe = [
         (mx - 33, my + 74),
-        (mx - 21, my + 74),
-        (mx - 25, my + 113),
-        (mx - 35, my + 117),
+        (mx - 17, my + 74),
+        (mx - 22, my + 119),
+        (mx - 30, my + 113),
+        (mx - 38, my + 119),
     ]
     right_ribbon = [
         (mx + 8, my + 70),
         (mx + 42, my + 70),
         (mx + 46, my + 126),
-        (mx + 29, my + 114),
+        (mx + 30, my + 114),
         (mx + 14, my + 126),
     ]
     right_stripe = [
-        (mx + 21, my + 74),
+        (mx + 17, my + 74),
         (mx + 33, my + 74),
-        (mx + 35, my + 117),
-        (mx + 25, my + 113),
+        (mx + 38, my + 119),
+        (mx + 30, my + 113),
+        (mx + 22, my + 119),
     ]
     cv.aa_polygon(left_ribbon, GOLD)
     cv.aa_polygon(left_stripe, GOLD_MID)
@@ -732,10 +761,9 @@ def _draw_stamp_box(cv, bx, top, bw, bh, day_num, stamped, is_milestone):
                           scx + 10.0, scy - 7.5,
                           2.6, EMERALD)
         if is_milestone:
-            # Tiny gold milestone seal pip at top center of the stamp.
-            cv.aa_disc(scx, top + 1.0, 6.0, GOLD_BRIGHT)
-            cv.aa_ring(scx, top + 1.0, 6.0, 1.2, NAVY_DEEP)
-            cv.aa_disc(scx, top + 1.0, 2.2, NAVY_DEEP)
+            # Miniature 5-point gold star on milestone day stamps, echoing the medallion.
+            cv.aa_disc(scx, top + 1.0, 9.2, NAVY_DEEP)
+            cv.star(scx, top + 1.0, 8.2, 3.6, GOLD_BRIGHT)
     else:
         cv.rounded_rect(bx, top, bw, bh, 8, fill=STAMP_EMPTY,
                         border=GOLD_FAINT, border_w=1.5)
@@ -768,12 +796,13 @@ def _draw_milestone_pill(cv, x, y, w, h, days, earned):
     else:
         cv.rounded_rect(x, y, w, h, 9, fill=NAVY_DEEP,
                         border=(56, 76, 102), border_w=1.4)
-        icon_w = 10
-        total_w = icon_w + 6 + lw
+        icon_w = 8
+        gap = 8
+        total_w = icon_w + gap + lw
         sx = x + (w - total_w) // 2
         cy = y + h / 2.0
-        cv.aa_ring(sx + 4.5, cy, 4.0, 1.4, MUTED)
-        draw_text(cv, FONT["REG20"], sx + icon_w + 6, y + 26, label, MUTED)
+        cv.aa_ring(sx + 4.0, cy, 3.5, 1.4, MUTED)
+        draw_text(cv, FONT["REG20"], sx + icon_w + gap, y + 26, label, MUTED)
 
 
 def build():
@@ -797,8 +826,9 @@ def build():
                        "AGENTQUEST PASSPORT", GOLD_BRIGHT,
                        shadow=SHADOW, shadow_off=(0, 3))
     sub = "BADGE-GATED FAN COMMUNITY  \u2022  BNB CHAIN"
-    sub_w = text_width(FONT["REG20"], sub)
-    draw_text_centered(cv, FONT["REG20"], W // 2, 142, sub, SOFT)
+    sub_w = text_width(FONT["REG20"], sub, tracking=1, space_extra=1)
+    draw_text_centered(cv, FONT["REG20"], W // 2, 142, sub, SOFT,
+                       tracking=1, space_extra=1)
     # Flanking ornamental gold rules around the subtitle.
     rule_y = 135
     left_end = W // 2 - sub_w // 2 - 20
@@ -847,16 +877,20 @@ def build():
 
     if has_holding:
         sub_b = "HELD ON BNB CHAIN"
-        sub_bw = text_width(FONT["REG20"], sub_b)
-        dot_x = mx - sub_bw // 2 - 12
-        cv.aa_disc(dot_x, 581, 4.5, EMERALD_GLOW)
-        draw_text_centered(cv, FONT["REG20"], mx + 6, 588, sub_b, SOFT)
+        sub_bw = text_width(FONT["REG20"], sub_b, tracking=1, space_extra=1)
+        dot_d, dot_gap = 9, 9
+        total_bw = dot_d + dot_gap + sub_bw
+        bx0 = mx - total_bw // 2
+        cv.aa_disc(bx0 + dot_d / 2.0, 581, 4.5, EMERALD_GLOW)
+        draw_text(cv, FONT["REG20"], bx0 + dot_d + dot_gap, 588, sub_b, SOFT,
+                  tracking=1, space_extra=1)
     else:
         draw_text_centered(cv, FONT["REG20"], mx, 588,
-                           "PLACEHOLDER  \u2022  NO HOLDING.JSON", GOLD)
+                           "PLACEHOLDER  \u2022  NO HOLDING.JSON", GOLD,
+                           space_extra=1)
 
     draw_text_centered(cv, FONT["REG20"], mx, 618,
-                       "SOULBOUND ERC-721", MUTED)
+                       "SOULBOUND ERC-721", MUTED, tracking=1, space_extra=1)
 
     # Vertical center divider with diamond terminals.
     cv.vline(div_x, card_y + 28, card_h - 56, GOLD_DIM, 2)
@@ -871,25 +905,27 @@ def build():
               shadow=SHADOW, shadow_off=(0, 2))
 
     # Active streak status pill aligned to right_edge.
-    pill_w, pill_h = 112, 30
+    pill_w, pill_h = 118, 30
     pill_x, pill_y = right_edge - pill_w, 218
     cv.rounded_rect(pill_x, pill_y, pill_w, pill_h, 15,
                     fill=EMERALD_PILL, border=EMERALD, border_w=1.5)
     cv.aa_disc(pill_x + 17, pill_y + 15, 4.8, EMERALD_GLOW)
-    draw_text(cv, FONT["REG20"], pill_x + 29, pill_y + 22, "ACTIVE", WHITE)
+    draw_text(cv, FONT["REG20"], pill_x + 29, pill_y + 22, "ACTIVE", WHITE,
+              tracking=1)
 
-    # Hero streak counter + stacked label + next-milestone progress bar.
+    # Hero streak counter + baseline-aligned stacked label + next-milestone bar.
     streak_s = str(STREAK_DAYS)
-    draw_text(cv, FONT["BOLD64"], rx, 340, streak_s, GOLD_BRIGHT,
+    draw_text(cv, FONT["BOLD64"], rx, 341, streak_s, GOLD_BRIGHT,
               shadow=SHADOW, shadow_off=(0, 3))
     nx = rx + text_width(FONT["BOLD64"], streak_s) + 16
-    draw_text(cv, FONT["BOLD32"], nx, 312, "DAYS", WHITE)
-    draw_text(cv, FONT["BOLD32"], nx, 342, "IN A ROW", WHITE)
+    draw_text(cv, FONT["BOLD32"], nx, 313, "DAYS", WHITE)
+    draw_text(cv, FONT["BOLD32"], nx, 341, "IN A ROW", WHITE)
 
     # Right-side progress widget toward next milestone badge.
     bar_w = 196
     bar_x = right_edge - bar_w
-    draw_text(cv, FONT["REG20"], bar_x, 302, "TOWARD %d-DAY" % next_ms, GOLD)
+    draw_text(cv, FONT["REG20"], bar_x, 302, "TOWARD %d-DAY" % next_ms, GOLD,
+              tracking=1, space_extra=3)
     bar_y, bar_h = 313, 14
     cv.rounded_rect(bar_x, bar_y, bar_w, bar_h, 7,
                     fill=NAVY_DEEP, border=GOLD_DIM, border_w=1.2)
@@ -898,7 +934,8 @@ def build():
     cv.rounded_rect(bar_x + 2, bar_y + 2, fill_w, bar_h - 4, 5,
                     fill_grad=(GOLD_BRIGHT, GOLD))
     draw_text(cv, FONT["REG20"], bar_x, 348,
-              "%d OF %d DAYS" % (STREAK_DAYS, next_ms), MUTED)
+              "%d OF %d DAYS" % (STREAK_DAYS, next_ms), MUTED,
+              tracking=1, space_extra=2)
 
     # 7 stamped day boxes across rx..right_edge (7*56 + 6*10 = 452px).
     box_w, box_h, gap, top = 56, 64, 10, 372
@@ -916,10 +953,17 @@ def build():
 
     # Subtle separator + holder metadata footer inside right pane.
     cv.hline(rx, 546, right_edge - rx, (42, 68, 102), 1)
-    draw_text(cv, FONT["REG20"], rx, 580,
-              "NEXT: %d-DAY SOULBOUND BADGE" % next_ms, GOLD)
-    draw_text(cv, FONT["REG20"], rx, 614,
-              "HOLDER: " + holder_str, SOFT if wallet else MUTED)
+    if STREAK_DAYS >= MILESTONES[-1]:
+        next_line = "ALL SOULBOUND MILESTONES EARNED"
+    else:
+        next_line = "NEXT: %d-DAY SOULBOUND BADGE" % next_ms
+    draw_text(cv, FONT["REG20"], rx, 580, next_line, GOLD,
+              tracking=1, space_extra=2)
+    hx = draw_text(cv, FONT["REG20"], rx, 614, "HOLDER: ", MUTED,
+                   tracking=1, space_extra=2)
+    draw_text(cv, FONT["REG20"], hx, 614, holder_str,
+              SOFT if wallet else MUTED,
+              tracking=(0 if wallet else 1), space_extra=(0 if wallet else 1))
 
     # ---- Growth Idea Panel: one sentence, dark ink on warm cream.
     px, py, pw, ph = 48, 664, 928, 238
@@ -929,6 +973,10 @@ def build():
                     border=GOLD, border_w=2.4)
     cv.rounded_rect(px + 9, py + 9, pw - 18, ph - 18, 9,
                     border=CREAM_LINE, border_w=1.2)
+    # Subtle gold corner dots inside the parchment inset border.
+    for cx_d, cy_d in ((px + 20, py + 20), (px + pw - 20, py + 20),
+                       (px + 20, py + ph - 20), (px + pw - 20, py + ph - 20)):
+        cv.diamond(cx_d, cy_d, 3, GOLD_DIM)
 
     head = "ONE IDEA TO GROW AGENTQUEST"
     head_w = text_width(FONT["BOLD32"], head)
@@ -955,10 +1003,12 @@ def build():
     # ---- Footer.
     draw_text_centered_pair(cv, FONT["REG20"], W // 2, 940,
                             "CHECK IN DAILY:  ", GOLD,
-                            CHECKIN_URL, WHITE)
+                            CHECKIN_URL, WHITE,
+                            left_tracking=1, right_tracking=0, space_extra=1)
     draw_text_centered(cv, FONT["REG20"], W // 2, 972,
                        "BADGE CONTRACT: " + CONTRACT_SHORT +
-                       "  \u2022  BADGE, STREAK AND IDEA \u2014 ALL ON THIS PAGE", MUTED)
+                       "  \u2022  BADGE, STREAK AND IDEA \u2014 ALL ON THIS PAGE",
+                       MUTED, space_extra=2)
     return cv
 
 

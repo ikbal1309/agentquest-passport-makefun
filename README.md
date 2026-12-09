@@ -20,9 +20,9 @@ bounty, $10 in USDC.
   absent), held on BNB Chain.
 - **The streak:** a big `7 DAYS IN A ROW` with an `ACTIVE` pill, a
   progress bar toward the next milestone, seven circular ink-stamped
-  day boxes (`D1`–`D7`, with gold milestone pips on `D3` and `D7`), and
-  earned vs. upcoming milestone pills (`3-DAY`, `7-DAY`, `14-DAY`,
-  `30-DAY`).
+  day boxes (`D1`–`D7`, with miniature gold milestone stars on `D3` and
+  `D7`), and earned vs. upcoming milestone pills (`3-DAY`, `7-DAY`,
+  `14-DAY`, `30-DAY`).
 - **The idea, one sentence, written across the picture:**
 
 > This week, post each new 3-day badge holder's Passport picture to the
